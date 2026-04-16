@@ -1,0 +1,872 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Global Political Nexus — Interactive Network</title>
+<meta name="description" content="Interactive D3.js network visualization mapping the Epstein-Pakistan political nexus.">
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html,body{width:100%;height:100%;overflow:hidden;background:#000;font-family:'Inter',system-ui,sans-serif;color:#e0e0e0}
+#canvas-container{position:fixed;inset:0;z-index:1}
+svg{display:block;width:100%;height:100%}
+
+/* ── Glow Filters rendered in SVG defs ── */
+
+/* ── Search Bar ── */
+#search-container{position:fixed;top:24px;left:24px;z-index:100;display:flex;flex-direction:column;gap:6px}
+#search-input{width:320px;padding:12px 18px 12px 44px;border:1px solid rgba(255,255,255,.12);border-radius:14px;background:rgba(10,10,10,.85);backdrop-filter:blur(20px);color:#fff;font-size:14px;font-family:'Inter',sans-serif;outline:none;transition:border-color .3s,box-shadow .3s}
+#search-input:focus{border-color:rgba(0,200,255,.5);box-shadow:0 0 20px rgba(0,200,255,.15)}
+#search-input::placeholder{color:rgba(255,255,255,.35)}
+#search-icon{position:absolute;top:13px;left:16px;pointer-events:none;color:rgba(255,255,255,.35)}
+#search-results{max-height:260px;overflow-y:auto;border-radius:12px;background:rgba(10,10,10,.9);backdrop-filter:blur(20px);border:1px solid rgba(255,255,255,.08)}
+#search-results:empty{display:none}
+.search-item{padding:10px 16px;cursor:pointer;font-size:13px;border-bottom:1px solid rgba(255,255,255,.05);transition:background .2s}
+.search-item:hover{background:rgba(255,255,255,.08)}
+.search-item:last-child{border-bottom:none}
+.search-item .cat{font-size:11px;color:rgba(255,255,255,.4);margin-top:2px}
+
+/* ── Legend Panel ── */
+#legend-panel{position:fixed;bottom:24px;left:24px;z-index:100;display:flex;flex-wrap:wrap;gap:8px;max-width:500px}
+.legend-btn{padding:7px 14px;border-radius:20px;border:1px solid rgba(255,255,255,.12);background:rgba(10,10,10,.8);backdrop-filter:blur(12px);color:rgba(255,255,255,.7);font-size:11px;font-family:'Inter',sans-serif;cursor:pointer;transition:all .25s;display:flex;align-items:center;gap:6px;user-select:none}
+.legend-btn:hover{border-color:rgba(255,255,255,.3);color:#fff}
+.legend-btn.inactive{opacity:.35;text-decoration:line-through}
+.legend-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+
+/* ── Zoom Controls ── */
+#zoom-controls{position:fixed;bottom:24px;right:24px;z-index:100;display:flex;flex-direction:column;gap:8px}
+.zoom-btn{width:44px;height:44px;border-radius:12px;border:1px solid rgba(255,255,255,.1);background:rgba(10,10,10,.8);backdrop-filter:blur(12px);color:#fff;font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:all .2s;font-family:'Inter',sans-serif}
+.zoom-btn:hover{background:rgba(255,255,255,.1);border-color:rgba(255,255,255,.25)}
+
+/* ── Cluster Buttons ── */
+#cluster-btns{position:fixed;top:24px;right:24px;z-index:100;display:flex;flex-direction:column;gap:8px}
+.cluster-btn{padding:10px 18px;border-radius:12px;border:1px solid rgba(255,255,255,.1);background:rgba(10,10,10,.8);backdrop-filter:blur(12px);color:rgba(255,255,255,.8);font-size:12px;font-family:'Inter',sans-serif;cursor:pointer;transition:all .25s;text-align:left}
+.cluster-btn:hover{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.25);color:#fff}
+.cluster-btn .dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:8px}
+
+/* ── Side Panel ── */
+#side-panel{position:fixed;top:0;right:0;width:420px;height:100%;z-index:200;transform:translateX(100%);transition:transform .4s cubic-bezier(.22,1,.36,1);display:flex;flex-direction:column}
+#side-panel.open{transform:translateX(0)}
+#panel-backdrop{position:absolute;inset:0;background:rgba(8,8,12,.82);backdrop-filter:blur(40px) saturate(1.4);border-left:1px solid rgba(255,255,255,.06)}
+#panel-content{position:relative;z-index:1;padding:32px 28px;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:20px}
+#panel-close{position:absolute;top:20px;right:20px;z-index:2;width:36px;height:36px;border-radius:10px;border:1px solid rgba(255,255,255,.1);background:rgba(255,255,255,.05);color:#fff;font-size:16px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .2s}
+#panel-close:hover{background:rgba(255,255,255,.15)}
+#panel-name{font-size:26px;font-weight:700;letter-spacing:-.5px;line-height:1.2;padding-right:40px}
+#panel-category{display:inline-block;padding:5px 12px;border-radius:8px;background:rgba(255,255,255,.08);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:1px;color:rgba(255,255,255,.6);width:fit-content}
+#panel-nationality{font-size:13px;color:rgba(255,255,255,.45);margin-top:-8px}
+#panel-bio{font-size:14px;line-height:1.7;color:rgba(255,255,255,.7);border-top:1px solid rgba(255,255,255,.06);padding-top:16px}
+#panel-stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat-card{padding:14px 16px;border-radius:12px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06)}
+.stat-label{font-size:10px;text-transform:uppercase;letter-spacing:1.2px;color:rgba(255,255,255,.35);margin-bottom:6px;font-weight:600}
+.stat-value{font-size:22px;font-weight:700;color:#fff}
+.stat-value.yes{color:#00e676}
+.stat-value.no{color:rgba(255,255,255,.25)}
+#panel-aliases{font-size:12px;color:rgba(255,255,255,.4);line-height:1.5}
+#panel-aliases span{color:rgba(255,255,255,.6)}
+
+/* ── Title ── */
+#title-bar{position:fixed;top:28px;left:50%;transform:translateX(-50%);z-index:90;text-align:center;pointer-events:none}
+#title-bar h1{font-size:15px;font-weight:600;letter-spacing:3px;text-transform:uppercase;color:rgba(255,255,255,.4);text-shadow:0 0 30px rgba(255,255,255,.1)}
+#title-bar p{font-size:11px;color:rgba(255,255,255,.2);margin-top:4px;letter-spacing:1px}
+
+/* ── Node tooltip ── */
+#tooltip{position:fixed;pointer-events:none;z-index:300;padding:8px 14px;border-radius:8px;background:rgba(10,10,14,.92);backdrop-filter:blur(12px);border:1px solid rgba(255,255,255,.1);font-size:12px;color:#fff;opacity:0;transition:opacity .15s;white-space:nowrap}
+
+/* ── Scrollbar ── */
+::-webkit-scrollbar{width:5px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:10px}
+
+/* ── Loading ── */
+#loading{position:fixed;inset:0;z-index:999;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;transition:opacity .6s}
+#loading.hide{opacity:0;pointer-events:none}
+.loader{width:40px;height:40px;border:3px solid rgba(255,255,255,.08);border-top-color:rgba(0,200,255,.6);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#loading p{font-size:13px;color:rgba(255,255,255,.3);letter-spacing:2px;text-transform:uppercase}
+</style>
+</head>
+<body>
+
+<div id="loading"><div class="loader"></div><p>Mapping the Nexus…</p></div>
+
+<div id="title-bar">
+  <h1>The Global Political Nexus</h1>
+  <p>Interactive Network Visualization</p>
+</div>
+
+<div id="tooltip"></div>
+
+<div id="search-container">
+  <div style="position:relative">
+    <svg id="search-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+    <input id="search-input" type="text" placeholder="Search names…" autocomplete="off" spellcheck="false">
+  </div>
+  <div id="search-results"></div>
+</div>
+
+<div id="cluster-btns">
+  <button class="cluster-btn" id="btn-epstein"><span class="dot" style="background:#ff0000"></span>Zoom to Epstein Hub</button>
+  <button class="cluster-btn" id="btn-pakistan"><span class="dot" style="background:#01411C"></span>Zoom to Pakistan Hub</button>
+  <button class="cluster-btn" id="btn-reset"><span class="dot" style="background:#ffffff"></span>Reset View</button>
+</div>
+
+<div id="legend-panel"></div>
+
+<div id="zoom-controls">
+  <button class="zoom-btn" id="z-in">+</button>
+  <button class="zoom-btn" id="z-out">−</button>
+</div>
+
+<div id="side-panel">
+  <div id="panel-backdrop"></div>
+  <button id="panel-close">✕</button>
+  <div id="panel-content">
+    <div id="panel-name"></div>
+    <div id="panel-category"></div>
+    <div id="panel-nationality"></div>
+    <div id="panel-bio"></div>
+    <div id="panel-stats"></div>
+    <div id="panel-aliases"></div>
+  </div>
+</div>
+
+<div id="canvas-container"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+// EMBEDDED DATA — Epstein dataset
+// ═══════════════════════════════════════════════════════
+const EPSTEIN_RAW = [
+  {Name:"Ghislaine Maxwell",Category:"associate",Bio:"Convicted sex trafficker; Epstein's closest associate and primary recruiter; serving 20 years",Aliases:"G-Max",Flights:413,Documents:900,Connections:123,InBlackBook:true,Nationality:"British"},
+  {Name:"Jeffrey Epstein",Category:"other",Bio:"Convicted sex offender; financier; died in custody August 2019",Aliases:"Jeffrey Edward Epstein",Flights:553,Documents:414,Connections:119,InBlackBook:false,Nationality:"American"},
+  {Name:"Sarah Kellen",Category:"associate",Bio:"Epstein's primary scheduler; named co-conspirator with immunity; 364+ flights",Aliases:"Sarah Kellen Vickers",Flights:364,Documents:23,Connections:74,InBlackBook:true,Nationality:"American"},
+  {Name:"Lesley Groff",Category:"associate",Bio:"Epstein's executive assistant for two decades; named co-conspirator with immunity; 92+ flights",Aliases:"",Flights:92,Documents:19,Connections:36,InBlackBook:true,Nationality:"American"},
+  {Name:"Nadia Marcinkova",Category:"associate",Bio:"Slovak-born Epstein associate brought to US as a teenager; named co-conspirator; became his pilot",Aliases:"Nadia Marcinko, Global Girl",Flights:140,Documents:9,Connections:33,InBlackBook:true,Nationality:"Slovakian"},
+  {Name:"Igor Zinoviev",Category:"associate",Bio:"Russian MMA fighter (UFC veteran); Epstein bodyguard who was present during victim visits",Aliases:"",Flights:19,Documents:6,Connections:30,InBlackBook:true,Nationality:"Russian-American"},
+  {Name:"Adriana Ross",Category:"associate",Bio:"Polish former model; Epstein assistant; named co-conspirator granted immunity in 2008 NPA",Aliases:"Adriana Mucinska",Flights:43,Documents:9,Connections:27,InBlackBook:true,Nationality:"Polish"},
+  {Name:"Caren Casey",Category:"associate",Bio:"Flight attendant on Epstein's private aircraft fleet",Aliases:"",Flights:11,Documents:0,Connections:22,InBlackBook:true,Nationality:"American"},
+  {Name:"Larry Visoski",Category:"associate",Bio:"Epstein's chief pilot for 28 years; key Maxwell trial witness; confirmed passengers",Aliases:"Lawrence Visoski",Flights:281,Documents:4,Connections:19,InBlackBook:true,Nationality:"American"},
+  {Name:"Alfredo Rodriguez",Category:"associate",Bio:"Epstein butler who stole the black book; convicted of obstruction; died 2015",Aliases:"",Flights:280,Documents:10,Connections:18,InBlackBook:false,Nationality:"American"},
+  {Name:"Bill Hammond",Category:"associate",Bio:"Florida pilot on Epstein's Gulfstream and Boeing 727 fleet",Aliases:"BH",Flights:44,Documents:0,Connections:16,InBlackBook:false,Nationality:"American"},
+  {Name:"Jennifer Kalin",Category:"associate",Bio:"Epstein associate linked to arranged marriage for his girlfriend",Aliases:"Jennifer Ann Kalin",Flights:10,Documents:0,Connections:15,InBlackBook:false,Nationality:"American"},
+  {Name:"Lana Catterton",Category:"associate",Bio:"Appeared on 8+ Epstein flight manifests",Aliases:"",Flights:8,Documents:0,Connections:15,InBlackBook:false,Nationality:""},
+  {Name:"Donald Trump",Category:"politician",Bio:"45th/47th President; flew on Epstein's planes 7+ times, 16 black book numbers",Aliases:"",Flights:3,Documents:12,Connections:14,InBlackBook:true,Nationality:"American"},
+  {Name:"Natalya Malyshev",Category:"associate",Bio:"Epstein recruiter; named defendant in Sarah Ransome's civil lawsuit",Aliases:"Natalya Maryshov, Natasha Malyshev, Natasha",Flights:3,Documents:0,Connections:14,InBlackBook:false,Nationality:"Russian"},
+  {Name:"Prince Andrew",Category:"royalty",Bio:"Duke of York; accused of abuse on three occasions; settled civil suit for ~$12M",Aliases:"Duke of York, Andrew Albert Christian Edward",Flights:26,Documents:9,Connections:13,InBlackBook:true,Nationality:"British"},
+  {Name:"Pralaya Cuomo",Category:"other",Bio:"Sex trafficking survivor and advocate; appeared on 2 Epstein flights",Aliases:"",Flights:3,Documents:0,Connections:13,InBlackBook:false,Nationality:"American"},
+  {Name:"Jean-Luc Brunel",Category:"associate",Bio:"French modeling agent; charged with sex trafficking; died in custody before trial",Aliases:"",Flights:21,Documents:2,Connections:12,InBlackBook:true,Nationality:"French"},
+  {Name:"Alan Dershowitz",Category:"legal",Bio:"Harvard Law professor; Epstein defense attorney who negotiated 2008 NPA; accused by Giuffre, later recanted",Aliases:"",Flights:33,Documents:7,Connections:12,InBlackBook:true,Nationality:"American"},
+  {Name:"Virginia Giuffre",Category:"other",Bio:"Central Epstein accuser and trafficking survivor; recruited at 16; died April 2025",Aliases:"Virginia Roberts, Virginia Roberts Giuffre",Flights:48,Documents:34,Connections:12,InBlackBook:false,Nationality:"American-Australian"},
+  {Name:"Lance Calloway",Category:"associate",Bio:"Epstein's personal chef on Little St. James Island (2006-2009)",Aliases:"",Flights:3,Documents:0,Connections:12,InBlackBook:false,Nationality:"American"},
+  {Name:"Darren Indyke",Category:"associate",Bio:"Epstein's personal attorney and estate co-executor; subpoenaed for House Oversight deposition (Mar 2026)",Aliases:"",Flights:18,Documents:4,Connections:11,InBlackBook:true,Nationality:"American"},
+  {Name:"Bill Clinton",Category:"politician",Bio:"42nd President; 26+ Epstein flight legs; scheduled for House Oversight deposition (Feb 2026)",Aliases:"William Jefferson Clinton",Flights:38,Documents:8,Connections:11,InBlackBook:true,Nationality:"American"},
+  {Name:"Chauntae Davies",Category:"other",Bio:"Epstein survivor; recruited as masseuse; flew on 2002 Africa trip; Netflix documentary subject",Aliases:"",Flights:20,Documents:0,Connections:11,InBlackBook:false,Nationality:"American"},
+  {Name:"Audrey Strauss",Category:"associate",Bio:"Acting United States Attorney",Aliases:"",Flights:0,Documents:9,Connections:11,InBlackBook:false,Nationality:""},
+  {Name:"Vanessa Breuer",Category:"associate",Bio:"Flew with Epstein's core inner circle in 2006",Aliases:"",Flights:2,Documents:0,Connections:11,InBlackBook:false,Nationality:""},
+  {Name:"Minor Victim-1",Category:"associate",Bio:"One of the alleged victims of Maxwell and Epstein's abuse",Aliases:"",Flights:0,Documents:3,Connections:10,InBlackBook:false,Nationality:""},
+  {Name:"Minor Victim-3",Category:"associate",Bio:"Alleged victim of sexual abuse",Aliases:"",Flights:0,Documents:7,Connections:10,InBlackBook:false,Nationality:""},
+  {Name:"Minor Victim-2",Category:"associate",Bio:"Another alleged victim of Maxwell and Epstein's abuse",Aliases:"",Flights:0,Documents:6,Connections:10,InBlackBook:false,Nationality:""},
+  {Name:"Valdson Cotrin",Category:"associate",Bio:"Recipient of a shipment",Aliases:"",Flights:1,Documents:1,Connections:10,InBlackBook:false,Nationality:""},
+  {Name:"David Rodgers",Category:"associate",Bio:"Epstein pilot whose flight logs became key evidence",Aliases:"",Flights:1,Documents:2,Connections:9,InBlackBook:true,Nationality:"American"},
+  {Name:"Alexander Acosta",Category:"legal",Bio:"U.S. Attorney who approved Epstein's 2008 NPA; resigned as Labor Secretary in 2019",Aliases:"Alex Acosta, R. Alexander Acosta",Flights:0,Documents:13,Connections:9,InBlackBook:false,Nationality:"American"},
+  {Name:"David Boies",Category:"legal",Bio:"Attorney who represented Virginia Giuffre",Aliases:"David Boles",Flights:4,Documents:5,Connections:9,InBlackBook:false,Nationality:"American"},
+  {Name:"Catherine Derby",Category:"associate",Bio:"Flew with Epstein's inner circle; Derby family linked to Epstein property management",Aliases:"Katherine Darby",Flights:3,Documents:0,Connections:9,InBlackBook:false,Nationality:""},
+  {Name:"Juan Alessi",Category:"associate",Bio:"Former house manager of Epstein's Palm Beach estate",Aliases:"",Flights:2,Documents:4,Connections:8,InBlackBook:true,Nationality:"American"},
+  {Name:"Eva Andersson-Dubin",Category:"socialite",Bio:"Physician; ex-girlfriend of Epstein; 6 black book numbers; testified at Maxwell trial",Aliases:"Eva Dubin",Flights:8,Documents:11,Connections:8,InBlackBook:true,Nationality:"Swedish-American"},
+  {Name:"Bill Richardson",Category:"politician",Bio:"Former Governor of New Mexico; U.S. Secretary of Energy",Aliases:"William Blaine Richardson III",Flights:6,Documents:1,Connections:8,InBlackBook:true,Nationality:"American"},
+  {Name:"Bill Gates",Category:"business",Bio:"Microsoft co-founder; met Epstein 6+ times post-conviction; acknowledged it was a mistake",Aliases:"William Henry Gates III",Flights:1,Documents:4,Connections:8,InBlackBook:false,Nationality:"American"},
+  {Name:"Walter Cronkite",Category:"celebrity",Bio:"Legendary CBS News anchor; appeared on one Epstein flight in 2002 (deceased)",Aliases:"",Flights:1,Documents:1,Connections:8,InBlackBook:false,Nationality:"American"},
+  {Name:"Stefanie Tidwell",Category:"associate",Bio:"Flew to Epstein's island in June 2006 alongside Ruslana Korshunova",Aliases:"",Flights:2,Documents:0,Connections:8,InBlackBook:false,Nationality:""},
+  {Name:"Doug Band",Category:"politician",Bio:"Clinton's senior aide; ~20 Epstein flights; facilitated Clinton-Epstein travel",Aliases:"Douglas Jay Band",Flights:33,Documents:1,Connections:7,InBlackBook:true,Nationality:"American"},
+  {Name:"Julie K. Brown",Category:"other",Bio:"Miami Herald journalist whose reporting led to Epstein's 2019 arrest",Aliases:"",Flights:0,Documents:3,Connections:7,InBlackBook:false,Nationality:"American"},
+  {Name:"Dana Burns",Category:"associate",Bio:"Traveler",Aliases:"",Flights:3,Documents:1,Connections:7,InBlackBook:false,Nationality:""},
+  {Name:"Ruslana Korshunova",Category:"other",Bio:"Kazakh supermodel; named in flight logs, died 2008 at age 20 (deceased)",Aliases:"",Flights:1,Documents:0,Connections:7,InBlackBook:false,Nationality:"Kazakh"},
+  {Name:"Ehud Barak",Category:"politician",Bio:"Former Israeli PM; ~30 documented visits to Epstein residences post-conviction",Aliases:"",Flights:15,Documents:1,Connections:6,InBlackBook:true,Nationality:"Israeli"},
+  {Name:"Les Wexner",Category:"business",Bio:"Founder of L Brands/Victoria's Secret; Epstein's primary financial patron; named FBI co-conspirator",Aliases:"Leslie Wexner, Leslie H. Wexner",Flights:15,Documents:10,Connections:6,InBlackBook:true,Nationality:"American"},
+  {Name:"Kevin Spacey",Category:"celebrity",Bio:"Academy Award-winning actor; 6 Epstein flights during 2002 Clinton Foundation Africa trip",Aliases:"Kevin Spacey Fowler",Flights:6,Documents:2,Connections:6,InBlackBook:true,Nationality:"American"},
+  {Name:"Chris Tucker",Category:"celebrity",Bio:"Actor/comedian; 7 Epstein flights during 2002 Clinton Foundation Africa trip",Aliases:"",Flights:7,Documents:1,Connections:6,InBlackBook:false,Nationality:"American"},
+  {Name:"Melanie Walker",Category:"academic",Bio:"Neurosurgeon; key Epstein-Gates bridge; science advisor to both; DOJ emails show $6M funding request",Aliases:"Melanie S. Walker, Dr. Melanie Walker",Flights:0,Documents:3,Connections:6,InBlackBook:false,Nationality:"American"},
+  {Name:"Larry Summers",Category:"politician",Bio:"Former U.S. Treasury Secretary; former Harvard President",Aliases:"Lawrence Henry Summers",Flights:5,Documents:0,Connections:5,InBlackBook:true,Nationality:"American"},
+  {Name:"Leon Black",Category:"business",Bio:"Apollo Global Management co-founder; paid Epstein $158M post-conviction",Aliases:"",Flights:9,Documents:1,Connections:5,InBlackBook:true,Nationality:"American"},
+  {Name:"Glenn Dubin",Category:"business",Bio:"Hedge fund billionaire; 8 black book numbers; accused by Giuffre of sexual abuse",Aliases:"",Flights:15,Documents:0,Connections:5,InBlackBook:true,Nationality:"American"},
+  {Name:"Bradley Edwards",Category:"legal",Bio:"Attorney who represented dozens of Epstein victims",Aliases:"Brad Edwards",Flights:0,Documents:5,Connections:5,InBlackBook:false,Nationality:"American"},
+  {Name:"Annie Farmer",Category:"other",Bio:"Maxwell trial witness who testified under her real name",Aliases:"",Flights:0,Documents:10,Connections:5,InBlackBook:false,Nationality:"American"},
+  {Name:"Joulia Starodoumovit",Category:"associate",Bio:"Appeared on 3 Epstein flights; no public information available",Aliases:"",Flights:3,Documents:0,Connections:5,InBlackBook:false,Nationality:""},
+  {Name:"Peter Listerman",Category:"associate",Bio:"Russian businessman and model scout in Epstein's network",Aliases:"",Flights:0,Documents:13,Connections:4,InBlackBook:true,Nationality:"Russian"},
+  {Name:"Teddy Forstmann",Category:"business",Bio:"Billionaire buyout pioneer; founder of IMG",Aliases:"Theodore Joseph Forstmann",Flights:3,Documents:0,Connections:4,InBlackBook:true,Nationality:"American"},
+  {Name:"Peter Mandelson",Category:"politician",Bio:"British politician; former European Commissioner",Aliases:"Baron Mandelson",Flights:2,Documents:0,Connections:4,InBlackBook:true,Nationality:"British"},
+  {Name:"Jes Staley",Category:"business",Bio:"Former CEO of Barclays; resigned over Epstein ties",Aliases:"James Edward Staley",Flights:6,Documents:0,Connections:4,InBlackBook:true,Nationality:"American"},
+  {Name:"Mort Zuckerman",Category:"business",Bio:"Media mogul; owner of NY Daily News",Aliases:"Mortimer Benjamin Zuckerman",Flights:4,Documents:0,Connections:4,InBlackBook:true,Nationality:"American"},
+  {Name:"Brett Ratner",Category:"celebrity",Bio:"Film director and producer",Aliases:"",Flights:3,Documents:0,Connections:4,InBlackBook:true,Nationality:"American"},
+  {Name:"Pepe Fanjul",Category:"business",Bio:"Sugar magnate and Palm Beach billionaire",Aliases:"Jose Fanjul",Flights:1,Documents:0,Connections:4,InBlackBook:true,Nationality:"Cuban-American"},
+  {Name:"Sarah Ferguson",Category:"royalty",Bio:"Duchess of York; ex-wife of Prince Andrew",Aliases:"Duchess of York, Fergie",Flights:2,Documents:0,Connections:4,InBlackBook:true,Nationality:"British"},
+  {Name:"Naomi Campbell",Category:"celebrity",Bio:"British supermodel; 5 Epstein flights; 5 black book numbers; linked to Brunel via modeling",Aliases:"",Flights:5,Documents:0,Connections:4,InBlackBook:true,Nationality:"British"},
+  {Name:"Sigrid McCawley",Category:"legal",Bio:"Lead counsel for Virginia Giuffre in Maxwell defamation suit",Aliases:"",Flights:0,Documents:5,Connections:4,InBlackBook:false,Nationality:"American"},
+  {Name:"Stephen Hawking",Category:"academic",Bio:"Theoretical physicist who attended conference on Epstein's island",Aliases:"",Flights:3,Documents:0,Connections:4,InBlackBook:false,Nationality:"British"},
+  {Name:"Lawrence Krauss",Category:"academic",Bio:"Physicist who maintained ties with Epstein post-conviction",Aliases:"",Flights:1,Documents:0,Connections:4,InBlackBook:false,Nationality:"American"},
+  {Name:"Maria Farmer",Category:"other",Bio:"Among the first to report Epstein to law enforcement in 1996",Aliases:"",Flights:0,Documents:4,Connections:4,InBlackBook:false,Nationality:"American"},
+  {Name:"Sultan Ahmed bin Sulayem",Category:"business",Bio:"DP World CEO; unredacted by Congress as one of six hidden names in Epstein files",Aliases:"Sultan bin Sulayem, bin Sulayem",Flights:0,Documents:0,Connections:4,InBlackBook:false,Nationality:"Emirati"},
+  {Name:"Mark Epstein",Category:"associate",Bio:"Jeffrey's brother; 7 black book numbers; owned apartments used to house young women",Aliases:"",Flights:5,Documents:0,Connections:3,InBlackBook:true,Nationality:"American"},
+  {Name:"Haley Robson",Category:"associate",Bio:"Identified as recruiter in Epstein operation while a minor",Aliases:"",Flights:0,Documents:9,Connections:3,InBlackBook:false,Nationality:"American"},
+  {Name:"Gwendolyn Beck",Category:"associate",Bio:"Former girlfriend of Jeffrey Epstein",Aliases:"",Flights:3,Documents:0,Connections:3,InBlackBook:true,Nationality:"American"},
+  {Name:"George Mitchell",Category:"politician",Bio:"Former U.S. Senate Majority Leader",Aliases:"George John Mitchell Jr.",Flights:6,Documents:0,Connections:3,InBlackBook:true,Nationality:"American"},
+  {Name:"Terje Roed-Larsen",Category:"politician",Bio:"Norwegian diplomat; former UN Special Envoy",Aliases:"",Flights:2,Documents:0,Connections:3,InBlackBook:true,Nationality:"Norwegian"},
+  {Name:"Jose Maria Aznar",Category:"politician",Bio:"Former Prime Minister of Spain",Aliases:"Jose Maria Aznar Lopez",Flights:2,Documents:0,Connections:3,InBlackBook:true,Nationality:"Spanish"},
+  {Name:"Thomas Pritzker",Category:"business",Bio:"Executive Chairman of Hyatt Hotels Corporation",Aliases:"Tom Pritzker",Flights:1,Documents:1,Connections:3,InBlackBook:true,Nationality:"American"},
+  {Name:"Michael Bloomberg",Category:"politician",Bio:"Former NYC Mayor; founder of Bloomberg LP",Aliases:"",Flights:1,Documents:0,Connections:3,InBlackBook:true,Nationality:"American"},
+  {Name:"Elon Musk",Category:"business",Bio:"CEO of Tesla and SpaceX; 16+ emails with Epstein revealed in DOJ EFTA release",Aliases:"",Flights:0,Documents:4,Connections:3,InBlackBook:false,Nationality:"American"},
+  {Name:"Edgar Bronfman Sr.",Category:"business",Bio:"Former Chairman of Seagram Company",Aliases:"",Flights:2,Documents:0,Connections:3,InBlackBook:true,Nationality:"Canadian-American"},
+  {Name:"Woody Allen",Category:"celebrity",Bio:"Filmmaker; regular dinner guest at Epstein's townhouse post-conviction",Aliases:"Allen Stewart Konigsberg",Flights:9,Documents:0,Connections:3,InBlackBook:true,Nationality:"American"},
+  {Name:"Sandy Weill",Category:"business",Bio:"Former Chairman and CEO of Citigroup",Aliases:"Sanford I. Weill",Flights:1,Documents:0,Connections:3,InBlackBook:true,Nationality:"American"},
+  {Name:"Michael Ovitz",Category:"business",Bio:"Co-founder of CAA; former Disney president; flew on Epstein aircraft",Aliases:"Michael Steven Ovitz",Flights:2,Documents:0,Connections:3,InBlackBook:true,Nationality:"American"},
+  {Name:"Ronald Perelman",Category:"business",Bio:"Chairman of MacAndrews & Forbes",Aliases:"Ron Perelman",Flights:2,Documents:0,Connections:3,InBlackBook:true,Nationality:"American"},
+  {Name:"Charlie Rose",Category:"celebrity",Bio:"TV host; 4 black book numbers; flight logs; attended 2010 post-conviction dinner",Aliases:"",Flights:2,Documents:0,Connections:3,InBlackBook:true,Nationality:"American"},
+  {Name:"Barbara Walters",Category:"celebrity",Bio:"Broadcast journalist; 3 black book numbers; part of Maxwell's NYC social circle",Aliases:"",Flights:1,Documents:0,Connections:3,InBlackBook:true,Nationality:"American"},
+  {Name:"Katie Couric",Category:"celebrity",Bio:"TV journalist; attended 2010 Epstein dinner; 3 black book numbers; wrote about it in memoir",Aliases:"",Flights:1,Documents:0,Connections:3,InBlackBook:true,Nationality:"American"},
+  {Name:"Maurene Comey",Category:"legal",Bio:"Lead prosecutor in the Ghislaine Maxwell trial",Aliases:"",Flights:0,Documents:4,Connections:3,InBlackBook:false,Nationality:"American"},
+  {Name:"Jack Scarola",Category:"legal",Bio:"Victims' rights attorney in Epstein civil cases",Aliases:"",Flights:0,Documents:3,Connections:3,InBlackBook:false,Nationality:"American"},
+  {Name:"Noam Chomsky",Category:"academic",Bio:"MIT linguist; multiple post-conviction meetings with Epstein; defended the interactions",Aliases:"Avram Noam Chomsky",Flights:1,Documents:0,Connections:3,InBlackBook:false,Nationality:"American"},
+  {Name:"Nicole Junkermann",Category:"socialite",Bio:"Businesswoman and investor listed in Epstein's black book",Aliases:"",Flights:1,Documents:0,Connections:3,InBlackBook:true,Nationality:"German"},
+  {Name:"George Stephanopoulos",Category:"celebrity",Bio:"ABC News anchor who attended post-conviction dinner at Epstein mansion",Aliases:"",Flights:2,Documents:0,Connections:3,InBlackBook:true,Nationality:"American"},
+  {Name:"Les Moonves",Category:"business",Bio:"Former CBS CEO; 4 black book numbers; resigned over separate sexual misconduct allegations",Aliases:"Leslie Roy Moonves",Flights:2,Documents:0,Connections:3,InBlackBook:true,Nationality:"American"},
+  {Name:"Flavio Briatore",Category:"business",Bio:"F1 team boss; 5 black book numbers; jet-set social circle overlap with Epstein/Maxwell",Aliases:"",Flights:1,Documents:0,Connections:3,InBlackBook:true,Nationality:"Italian"},
+  {Name:"Henry Kissinger",Category:"politician",Bio:"Former Secretary of State; 4 black book numbers; attended post-conviction Epstein dinners",Aliases:"Henry Alfred Kissinger",Flights:1,Documents:0,Connections:3,InBlackBook:true,Nationality:"American"},
+  {Name:"Tiffany Gramza",Category:"associate",Bio:"Former beauty queen who worked as Epstein assistant",Aliases:"",Flights:1,Documents:0,Connections:3,InBlackBook:false,Nationality:"American"},
+  {Name:"Soon-Yi Previn",Category:"other",Bio:"Wife of Woody Allen; appeared on 8+ Epstein flights (2010-2013)",Aliases:"Mrs Allen, Soon Yi Previn",Flights:9,Documents:0,Connections:3,InBlackBook:false,Nationality:"American"},
+  {Name:"Clare Watts",Category:"associate",Bio:"Appeared on 17 Epstein flight manifests, likely cabin crew",Aliases:"",Flights:17,Documents:0,Connections:3,InBlackBook:false,Nationality:""},
+  {Name:"Boris Nikolic",Category:"academic",Bio:"Gates's science advisor; introduced Gates to Epstein; named in Epstein's will",Aliases:"",Flights:0,Documents:0,Connections:3,InBlackBook:false,Nationality:"Croatian-American"},
+  {Name:"Tatyana Simanava",Category:"associate",Bio:"Appeared on 2 Epstein flights in 2006",Aliases:"",Flights:2,Documents:0,Connections:3,InBlackBook:false,Nationality:""},
+  {Name:"Celina Midelfart",Category:"socialite",Bio:"Norwegian businesswoman and socialite",Aliases:"",Flights:1,Documents:0,Connections:2,InBlackBook:true,Nationality:"Norwegian"},
+  {Name:"Peter Soros",Category:"business",Bio:"Financier; nephew of George Soros",Aliases:"",Flights:2,Documents:0,Connections:2,InBlackBook:true,Nationality:"American"},
+  {Name:"Lynn Forester de Rothschild",Category:"business",Bio:"CEO of EL Rothschild; businesswoman",Aliases:"Lady de Rothschild",Flights:1,Documents:0,Connections:2,InBlackBook:true,Nationality:"American-British"},
+  {Name:"Reid Weingarten",Category:"legal",Bio:"Defense attorney who represented Epstein in 2008 plea deal",Aliases:"",Flights:0,Documents:3,Connections:2,InBlackBook:true,Nationality:"American"},
+  {Name:"David Blaine",Category:"celebrity",Bio:"Magician; 5 black book numbers; performed at Epstein properties; mentioned by victims",Aliases:"David Blaine White",Flights:2,Documents:0,Connections:2,InBlackBook:true,Nationality:"American"},
+  {Name:"Joseph Recarey",Category:"legal",Bio:"Lead Palm Beach detective on the Epstein case; deceased",Aliases:"Joe Recarey",Flights:0,Documents:5,Connections:2,InBlackBook:false,Nationality:"American"},
+  {Name:"Clare Hazell-Iveagh",Category:"socialite",Bio:"British socialite listed in Epstein's black book",Aliases:"Countess of Iveagh",Flights:1,Documents:0,Connections:2,InBlackBook:true,Nationality:"British"},
+  {Name:"Peggy Siegal",Category:"socialite",Bio:"NYC publicist who helped Epstein reenter society post-conviction",Aliases:"",Flights:1,Documents:0,Connections:2,InBlackBook:true,Nationality:"American"},
+  {Name:"Tom Barrack",Category:"business",Bio:"Colony Capital founder; U.S. Ambassador to Turkey; 544 EFTA mentions; flew on Epstein aircraft",Aliases:"Thomas Joseph Barrack Jr., Thomas J. Barrack",Flights:1,Documents:0,Connections:2,InBlackBook:true,Nationality:"American"},
+  {Name:"Sarah Ransome",Category:"other",Bio:"Epstein survivor and author of 'Silenced No More'",Aliases:"",Flights:0,Documents:7,Connections:2,InBlackBook:false,Nationality:"South African"},
+  {Name:"Kevin Maxwell",Category:"socialite",Bio:"Ghislaine Maxwell's brother; son of Robert Maxwell",Aliases:"",Flights:2,Documents:0,Connections:2,InBlackBook:true,Nationality:"British"},
+  {Name:"Anil Ambani",Category:"business",Bio:"Indian billionaire who served as intermediary between PM Modi and Epstein",Aliases:"Anil Dhirubhai Ambani",Flights:0,Documents:0,Connections:2,InBlackBook:false,Nationality:"Indian"},
+  {Name:"Amir Elichai",Category:"business",Bio:"Carbyne co-founder; Unit 8200 veteran; Epstein-funded 911 surveillance tech",Aliases:"",Flights:0,Documents:0,Connections:2,InBlackBook:false,Nationality:"Israeli"},
+  {Name:"Lady Robin Innes-Ker",Category:"associate",Bio:"British aristocrat; flew with Ghislaine and Kevin Maxwell on Epstein's jet",Aliases:"Lady Robin Innes Ker, Katherine Innes-Ker",Flights:2,Documents:0,Connections:2,InBlackBook:false,Nationality:"British"},
+  {Name:"Ben Goertzel",Category:"academic",Bio:"AGI researcher; received Epstein salary and OpenCog funding",Aliases:"Benjamin Goertzel",Flights:0,Documents:1,Connections:2,InBlackBook:false,Nationality:"Brazilian-American"},
+  {Name:"Itamar Arel",Category:"academic",Bio:"UT professor; developed Epstein-funded facial recognition tech",Aliases:"",Flights:0,Documents:1,Connections:2,InBlackBook:false,Nationality:"Israeli-American"},
+  {Name:"Reid Hoffman",Category:"business",Bio:"LinkedIn co-founder; hosted 2015 dinner with Epstein, Musk, Zuckerberg; visited island",Aliases:"",Flights:0,Documents:1,Connections:1,InBlackBook:false,Nationality:"American"},
+  {Name:"Alison Moe",Category:"legal",Bio:"Lead prosecutor in the Ghislaine Maxwell trial",Aliases:"",Flights:0,Documents:3,Connections:1,InBlackBook:false,Nationality:"American"},
+  {Name:"Joi Ito",Category:"academic",Bio:"Former MIT Media Lab director who resigned over Epstein donations",Aliases:"Joichi Ito",Flights:1,Documents:1,Connections:1,InBlackBook:false,Nationality:"Japanese-American"},
+  {Name:"Seth Lloyd",Category:"academic",Bio:"MIT professor who accepted Epstein donations",Aliases:"",Flights:0,Documents:0,Connections:1,InBlackBook:false,Nationality:"American"},
+  {Name:"Gerald Lefcourt",Category:"legal",Bio:"Epstein defense attorney who wrote controversial letter to prosecutors",Aliases:"",Flights:2,Documents:1,Connections:1,InBlackBook:false,Nationality:"American"},
+  {Name:"Steve Scully",Category:"associate",Bio:"Pilot of Epstein's private aircraft",Aliases:"Steve Scully (pilot)",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Emmy Tayler",Category:"associate",Bio:"Personal assistant to Ghislaine Maxwell",Aliases:"Emmy Taylor",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"British"},
+  {Name:"Richard Kahn",Category:"associate",Bio:"Epstein estate co-executor; subpoenaed for House Oversight deposition (Feb 2026)",Aliases:"",Flights:0,Documents:1,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Shelley Lewis",Category:"associate",Bio:"Television producer in Epstein's social network",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Rosie McGoldrick",Category:"associate",Bio:"Property manager for Epstein's NYC townhouse",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Miles Alexander",Category:"associate",Bio:"Attorney listed in Epstein's contact network",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Tony Blair",Category:"politician",Bio:"Former Prime Minister of the United Kingdom",Aliases:"Anthony Charles Lynton Blair",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"British"},
+  {Name:"Andrew Cuomo",Category:"politician",Bio:"Former Governor of New York",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"John Kerry",Category:"politician",Bio:"Former U.S. Secretary of State; U.S. Senator",Aliases:"John Forbes Kerry",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Chris Dodd",Category:"politician",Bio:"Former U.S. Senator from Connecticut",Aliases:"Christopher John Dodd",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"David Koch",Category:"business",Bio:"Billionaire industrialist; co-owner of Koch Industries",Aliases:"David Hamilton Koch",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Robert Menendez",Category:"politician",Bio:"Former U.S. Senator from New Jersey",Aliases:"Bob Menendez",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Alejandra Villarreal",Category:"socialite",Bio:"Social contact listed in Epstein's black book",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"Mexican"},
+  {Name:"Steve Bannon",Category:"business",Bio:"Former White House Chief Strategist; media executive",Aliases:"Stephen Kevin Bannon",Flights:0,Documents:0,Connections:0,InBlackBook:false,Nationality:"American"},
+  {Name:"Rupert Murdoch",Category:"business",Bio:"Media mogul; founder of News Corp and Fox Corporation",Aliases:"Keith Rupert Murdoch",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Richard Branson",Category:"business",Bio:"Founder of Virgin Group",Aliases:"Sir Richard Charles Nicholas Branson",Flights:0,Documents:1,Connections:0,InBlackBook:true,Nationality:"British"},
+  {Name:"Sergey Brin",Category:"business",Bio:"Co-founder of Google",Aliases:"",Flights:0,Documents:1,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Conrad Black",Category:"business",Bio:"Media baron; former owner of the Daily Telegraph",Aliases:"Lord Black of Crossharbour",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"Canadian-British"},
+  {Name:"Vic Rasheed",Category:"business",Bio:"Real estate developer in Epstein's contact network",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Prince Michael of Kent",Category:"royalty",Bio:"Member of the British Royal Family",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"British"},
+  {Name:"Mohammed bin Salman",Category:"royalty",Bio:"Crown Prince of Saudi Arabia",Aliases:"MBS",Flights:0,Documents:0,Connections:0,InBlackBook:false,Nationality:"Saudi"},
+  {Name:"Prince Albert of Monaco",Category:"royalty",Bio:"Sovereign Prince of Monaco",Aliases:"Albert II",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"Monegasque"},
+  {Name:"Prince Pavlos of Greece",Category:"royalty",Bio:"Crown Prince of Greece (in exile)",Aliases:"Crown Prince Pavlos",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"Greek"},
+  {Name:"Courtney Love",Category:"celebrity",Bio:"Rock musician (Hole); 3 black book numbers; publicly warned about Epstein/Weinstein circles",Aliases:"Courtney Michelle Love",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Mick Jagger",Category:"celebrity",Bio:"Rolling Stones frontman; 4 black book numbers; photographed with Epstein and Clinton",Aliases:"Sir Michael Philip Jagger",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"British"},
+  {Name:"Alec Baldwin",Category:"celebrity",Bio:"Actor; 4 black book numbers; denied knowing Epstein",Aliases:"Alexander Rae Baldwin III",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Ralph Fiennes",Category:"celebrity",Bio:"British actor; 2 black book numbers; named in unsealed documents without allegations",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"British"},
+  {Name:"Dustin Hoffman",Category:"celebrity",Bio:"Actor; 1 black book number (page 26); no allegations",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Bruce Willis",Category:"celebrity",Bio:"Action film star; 2 black book numbers; named in unsealed documents without allegations",Aliases:"Walter Bruce Willis",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Itzhak Perlman",Category:"celebrity",Bio:"Virtuoso violinist; 2 black book numbers (page 77); no allegations",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"Israeli-American"},
+  {Name:"Mike Wallace",Category:"celebrity",Bio:"60 Minutes journalist; 2 black book numbers; accuser testified meeting him with Epstein; died 2012",Aliases:"Myron Leon Wallace",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Chelsea Handler",Category:"celebrity",Bio:"Comedian who attended dinner at Epstein mansion post-conviction",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:false,Nationality:"American"},
+  {Name:"Kenneth Starr",Category:"legal",Bio:"Former Solicitor General; Epstein defense attorney",Aliases:"Ken Starr",Flights:0,Documents:0,Connections:0,InBlackBook:false,Nationality:"American"},
+  {Name:"Robert Mueller",Category:"legal",Bio:"Former FBI Director during initial Epstein investigation",Aliases:"Robert Swan Mueller III",Flights:0,Documents:0,Connections:0,InBlackBook:false,Nationality:"American"},
+  {Name:"Cy Vance",Category:"legal",Bio:"Former Manhattan DA whose office sought to lower Epstein's sex offender status",Aliases:"Cyrus Roberts Vance Jr.",Flights:0,Documents:0,Connections:0,InBlackBook:false,Nationality:"American"},
+  {Name:"Barry Krischer",Category:"legal",Bio:"Former Palm Beach State Attorney criticized for handling of Epstein case",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:false,Nationality:"American"},
+  {Name:"Michael Reiter",Category:"legal",Bio:"Former Palm Beach Police Chief who investigated Epstein",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:false,Nationality:"American"},
+  {Name:"Geoffrey Berman",Category:"legal",Bio:"Former U.S. Attorney who indicted Epstein in 2019",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:false,Nationality:"American"},
+  {Name:"Laura Menninger",Category:"legal",Bio:"Lead defense attorney for Ghislaine Maxwell",Aliases:"",Flights:0,Documents:2,Connections:0,InBlackBook:false,Nationality:"American"},
+  {Name:"Martin Weinberg",Category:"legal",Bio:"Epstein defense attorney in 2019 federal case",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:false,Nationality:"American"},
+  {Name:"Marvin Minsky",Category:"academic",Bio:"AI pioneer named in Giuffre court filings; deceased",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:false,Nationality:"American"},
+  {Name:"George Church",Category:"academic",Bio:"Harvard geneticist who received Epstein funding",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:false,Nationality:"American"},
+  {Name:"Martin Nowak",Category:"academic",Bio:"Harvard professor whose program received $6.5M from Epstein",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:false,Nationality:"Austrian-American"},
+  {Name:"Lisa Randall",Category:"academic",Bio:"Harvard physicist who attended science conference on Epstein island",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:false,Nationality:"American"},
+  {Name:"Robert Trivers",Category:"academic",Bio:"Evolutionary biologist who received Epstein research funding",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:false,Nationality:"American"},
+  {Name:"Danny Hillis",Category:"academic",Bio:"Computer scientist who connected Epstein with MIT",Aliases:"W. Daniel Hillis",Flights:0,Documents:1,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Robert Maxwell",Category:"military-intelligence",Bio:"Ghislaine's father; media mogul; suspected intelligence connections",Aliases:"Jan Ludvik Hyman Binyamin Hoch",Flights:0,Documents:0,Connections:0,InBlackBook:false,Nationality:"British"},
+  {Name:"Ari Ben-Menashe",Category:"military-intelligence",Bio:"Former Israeli intel officer who made claims about Epstein ties",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:false,Nationality:"Israeli"},
+  {Name:"William Barr",Category:"legal",Bio:"U.S. Attorney General when Epstein died in federal custody",Aliases:"",Flights:0,Documents:1,Connections:0,InBlackBook:false,Nationality:"American"},
+  {Name:"Donald Barr",Category:"academic",Bio:"Dalton School headmaster who hired young Epstein as a teacher",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:false,Nationality:"American"},
+  {Name:"Isabel Maxwell",Category:"socialite",Bio:"Ghislaine Maxwell's sister; tech entrepreneur",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"British-American"},
+  {Name:"Christine Maxwell",Category:"socialite",Bio:"Ghislaine Maxwell's sister; tech entrepreneur",Aliases:"",Flights:0,Documents:1,Connections:0,InBlackBook:true,Nationality:"British-American"},
+  {Name:"Courtney Wild",Category:"other",Bio:"Epstein victim who challenged the 2008 plea deal in court",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:false,Nationality:"American"},
+  {Name:"Demi Moore",Category:"celebrity",Bio:"Actress; 2 black book numbers; no allegations",Aliases:"Demi Gene Guynes",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Michael Jackson",Category:"celebrity",Bio:"King of Pop; 3 black book numbers; photographed at event with Epstein; died 2009",Aliases:"King of Pop",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Steven Spielberg",Category:"celebrity",Bio:"Filmmaker; 3 black book numbers; name-dropped by Epstein but no direct allegations",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"David Copperfield",Category:"celebrity",Bio:"Illusionist; 5 black book numbers; Giuffre testified he appeared aware of Epstein's conduct",Aliases:"David Seth Kotkin",Flights:0,Documents:2,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Demi Moore",Category:"celebrity",Bio:"Actress ; 2 black book numbers; no allegations",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Phil Collins",Category:"celebrity",Bio:"Genesis frontman; 3 black book numbers; no allegations",Aliases:"Philip David Charles Collins",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"British"},
+  {Name:"Carly Simon",Category:"celebrity",Bio:"Singer-songwriter; 3 black book numbers; Martha's Vineyard social overlap",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Vera Wang",Category:"business",Bio:"Fashion designer listed in Epstein's black book",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Donna Karan",Category:"business",Bio:"Fashion designer listed in Epstein's black book",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Elizabeth Hurley",Category:"celebrity",Bio:"Actress/model; 1 black book number; listed via London production company",Aliases:"Liz Hurley",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"British"},
+  {Name:"Larry Gagosian",Category:"business",Bio:"Art dealer listed in Epstein's black book",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Al Gore",Category:"politician",Bio:"Former VP; 2 black book numbers; Giuffre testified meeting him at dinner but no wrongdoing alleged",Aliases:"Albert Arnold Gore Jr.",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"David Rockefeller",Category:"business",Bio:"Chase Manhattan chairman; 4 black book numbers; recruited Epstein to Trilateral Commission",Aliases:"",Flights:0,Documents:1,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Evelyn de Rothschild",Category:"business",Bio:"British financier listed in Epstein's black book; deceased",Aliases:"Sir Evelyn Robert de Rothschild",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"British"},
+  {Name:"Paul Tudor Jones",Category:"business",Bio:"Hedge fund manager listed in Epstein's black book",Aliases:"Paul Tudor Jones II",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Henry Kravis",Category:"business",Bio:"Co-founder of KKR listed in Epstein's black book",Aliases:"Henry Robert Kravis",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Lloyd Blankfein",Category:"business",Bio:"Former Goldman Sachs CEO listed in Epstein's black book",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Jimmy Cayne",Category:"business",Bio:"Former Bear Stearns CEO; Epstein previously worked at Bear Stearns",Aliases:"James Cayne",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Alan Greenberg",Category:"business",Bio:"Former Bear Stearns chairman who hired Epstein; deceased",Aliases:"Ace Greenberg",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Peter Brant",Category:"business",Bio:"Newsprint magnate listed in Epstein's black book",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"American"},
+  {Name:"Arpad Busson",Category:"business",Bio:"French financier listed in Epstein's black book",Aliases:"",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"French"},
+  {Name:"Hasnat Khan",Category:"other",Bio:"Heart surgeon listed in Epstein's black book",Aliases:"Dr. Hasnat Khan",Flights:0,Documents:0,Connections:0,InBlackBook:true,Nationality:"British-Pakistani"},
+  {Name:"Harvey Weinstein",Category:"business",Bio:"Film producer; 5 black book numbers; convicted rapist in separate cases",Aliases:"",Flights:0,Documents:1,Connections:0,InBlackBook:true,Nationality:"American"},
+];
+
+// ═══════════════════════════════════════════════════════
+// EMBEDDED DATA — Pakistani Celebrity Connections
+// ═══════════════════════════════════════════════════════
+const PAKISTAN_RAW = [
+  {Name:"Nehal Hashmi",Category:"Political Associate",Bio:"Veteran PML-N leader and Senator; appointed Governor of Sindh by the Sharif administration.",Aliases:"",Flights:0,Documents:12,Connections:85,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Manzoor Wattoo",Category:"Political Rival / Associate",Bio:"Former Chief Minister of Punjab; historical rival of Nawaz Sharif who later joined Imran Khan's PTI in 2018.",Aliases:"Mian Manzoor Ahmad Wattoo",Flights:0,Documents:45,Connections:120,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Zaeem Qadri",Category:"Former Associate",Bio:"Former PML-N provincial minister and Punjab government spokesperson under the Sharif administration.",Aliases:"",Flights:0,Documents:15,Connections:60,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Irfan Shafi Khokhar",Category:"Political Associate",Bio:"PML-N politician and former MPA; part of the influential Khokhar family with deep personal ties to the Sharifs.",Aliases:"",Flights:0,Documents:8,Connections:40,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Sarwat Ejaz Qadri",Category:"Religious / Political",Bio:"Head of Pakistan Sunni Tehreek; has met both Nawaz Sharif and Imran Khan to discuss national religious policies.",Aliases:"",Flights:0,Documents:5,Connections:35,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Sadia Javed",Category:"Political",Bio:"PPP politician; has interacted with PML-N leadership during various coalition governments.",Aliases:"",Flights:0,Documents:4,Connections:25,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Ishrat Fatima",Category:"Media",Bio:"Legendary PTV news anchor; announced major state decisions during multiple tenures of Nawaz Sharif.",Aliases:"",Flights:0,Documents:2,Connections:30,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Mama Qadeer",Category:"Activist",Bio:"Human rights activist; his protests were addressed by both Nawaz Sharif and Imran Khan during their terms.",Aliases:"Abdul Qadeer Baloch",Flights:0,Documents:10,Connections:50,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Dr. Fazeela Abbasi",Category:"Social / Professional",Bio:"Renowned dermatologist; professionally associated with Maryam Nawaz and sister of PTI supporter Hamza Ali Abbasi.",Aliases:"",Flights:5,Documents:3,Connections:45,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Atif Rana",Category:"Sports Management",Bio:"CEO of Lahore Qalandars; operates in elite Lahore circles where the Sharif family has historical administrative influence.",Aliases:"",Flights:15,Documents:20,Connections:70,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Aima Baig",Category:"Entertainment",Bio:"Pop singer; frequently performs at high-profile state events attended by leadership from both PTI and PML-N.",Aliases:"",Flights:25,Documents:5,Connections:55,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Uzair Jaswal",Category:"Entertainment",Bio:"Singer and actor; performs at social events in Islamabad frequented by the political elite of both major parties.",Aliases:"",Flights:12,Documents:2,Connections:40,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Vaneeza Sattar",Category:"Social / Fashion",Bio:"Fashion icon; moves in the same elite social circles in Lahore as Maryam Nawaz.",Aliases:"Vaneeza Ahmed",Flights:18,Documents:4,Connections:65,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Asim Raza",Category:"Entertainment",Bio:"Film director; son-in-law of Pervez Musharraf, the military leader who deposed Nawaz Sharif in 1999.",Aliases:"",Flights:10,Documents:7,Connections:50,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Rashid Mehmood",Category:"Entertainment",Bio:"Veteran actor; received state honors during the tenures of both Nawaz Sharif and Imran Khan.",Aliases:"",Flights:0,Documents:3,Connections:35,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Nisho Begum",Category:"Entertainment",Bio:"Legendary actress from Gujrat; linked to political circles that have allied with both PMs.",Aliases:"",Flights:0,Documents:2,Connections:25,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Sultan Golden",Category:"Sports",Bio:"Stuntman; performed at national events attended by various Prime Ministers, including the Sharifs.",Aliases:"",Flights:5,Documents:1,Connections:20,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Anita Karim",Category:"Sports",Bio:"MMA fighter; honored by the government at the Prime Minister's House for international achievements.",Aliases:"",Flights:8,Documents:2,Connections:15,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Usman Wazeer",Category:"Sports",Bio:"Professional boxer; recognized by the Prime Minister's office for representing Pakistan internationally.",Aliases:"",Flights:14,Documents:3,Connections:18,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Umme Rubab Chandio",Category:"Legal / Activism",Bio:"Lawyer/activist; received public support from Imran Khan during her pursuit of justice against feudal influence.",Aliases:"",Flights:0,Documents:25,Connections:40,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Sehar Hayat",Category:"Media",Bio:"Digital creator; targeted by political media wings for youth outreach during both administrations.",Aliases:"",Flights:5,Documents:1,Connections:30,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Marvi Malik",Category:"Media / Activism",Bio:"Media figure; work on transgender rights led to legislation passed during the terms of both PMs.",Aliases:"",Flights:0,Documents:6,Connections:22,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Arjumand Rahim",Category:"Entertainment",Bio:"Actress/producer; part of Karachi social circles that intersect with political leadership at cultural events.",Aliases:"",Flights:6,Documents:2,Connections:38,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Faryal Gohar",Category:"Entertainment / Activism",Bio:"Actress and civil society activist; vocal in movements that challenged and supported both PMs.",Aliases:"",Flights:4,Documents:12,Connections:45,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Shazia Manzoor",Category:"Entertainment",Bio:"Folk singer; performed at state dinners at the Prime Minister's House during Nawaz Sharif's tenures.",Aliases:"",Flights:20,Documents:3,Connections:50,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Jalat Khan",Category:"Sports",Bio:"Cricketer; career managed under the PCB, which is directly overseen by the Prime Minister as Patron-in-Chief.",Aliases:"",Flights:5,Documents:1,Connections:12,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Syed Taha",Category:"Business / Tech",Bio:"Professional in technical sectors participating in government-led industry forums under both administrations.",Aliases:"",Flights:0,Documents:5,Connections:15,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Maulana Fazlur Rahim Ashrafi",Category:"Religious",Bio:"Religious scholar consulted by Nawaz Sharif on legislative and national matters.",Aliases:"",Flights:0,Documents:8,Connections:42,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Peer Zulfiqar Naqshbandi",Category:"Religious",Bio:"Religious leader visited by political leadership for social and political goodwill.",Aliases:"",Flights:0,Documents:3,Connections:36,InBlackBook:false,Nationality:"Pakistani"},
+  {Name:"Deedar",Category:"Entertainment",Bio:"Entertainer; performer in the Punjab cultural scene patronized by Sharif-led provincial governments.",Aliases:"",Flights:0,Documents:2,Connections:28,InBlackBook:false,Nationality:"Pakistani"},
+];
+
+// ═══════════════════════════════════════════════════════
+// BUILD GRAPH
+// ═══════════════════════════════════════════════════════
+(function(){
+  const width = window.innerWidth, height = window.innerHeight;
+  const nodesMap = new Map();
+  const links = [];
+
+  // ── Helpers ──
+  function addNode(d, cluster) {
+    const key = d.Name.trim();
+    if (nodesMap.has(key)) return nodesMap.get(key);
+    const conn = +d.Connections || 0;
+    const n = {
+      id: key,
+      name: key,
+      category: d.Category || "unknown",
+      bio: d.Bio || "",
+      aliases: d.Aliases || "",
+      flights: +d.Flights || 0,
+      documents: +d.Documents || 0,
+      connections: conn,
+      inBlackBook: d.InBlackBook === true || d.InBlackBook === "True" || d.InBlackBook === "TRUE",
+      nationality: d.Nationality || "Unknown",
+      cluster: cluster,
+      radius: Math.max(4, Math.sqrt(conn) * 2.5),
+    };
+    nodesMap.set(key, n);
+    return n;
+  }
+
+  function addLink(src, tgt, type) {
+    links.push({ source: src, target: tgt, type: type || "standard" });
+  }
+
+  // ── 1) Manually create hub nodes ──
+  const nawazData = {Name:"Nawaz Sharif",Category:"Pakistan PM",Bio:"Three-time Prime Minister of Pakistan; leader of PML-N; central figure in Pakistani political dynasty; connected to global political networks through diplomatic channels.",Aliases:"Mian Nawaz Sharif",Flights:0,Documents:0,Connections:90,InBlackBook:false,Nationality:"Pakistani"};
+  const imranData = {Name:"Imran Khan",Category:"Pakistan PM",Bio:"22nd Prime Minister of Pakistan; founder of PTI; former cricket legend; connected to international political circles through diplomatic and sports channels.",Aliases:"Imran Ahmed Khan Niazi",Flights:0,Documents:0,Connections:80,InBlackBook:false,Nationality:"Pakistani"};
+
+  addNode(nawazData, "pakistan");
+  addNode(imranData, "pakistan");
+
+  // ── 2) Process Epstein data ──
+  const seen = new Set();
+  EPSTEIN_RAW.forEach(d => {
+    const key = d.Name.trim();
+    if (seen.has(key)) return;
+    seen.add(key);
+    addNode(d, "epstein");
+  });
+
+  // ── 3) Process Pakistani data ──
+  PAKISTAN_RAW.forEach(d => {
+    addNode(d, "pakistan");
+  });
+
+  // ── 4) Build links ──
+
+  // Level 4: Epstein cluster — link everyone to Epstein (except Epstein himself)
+  const epsteinNames = new Set();
+  EPSTEIN_RAW.forEach(d => epsteinNames.add(d.Name.trim()));
+  epsteinNames.forEach(name => {
+    if (name === "Jeffrey Epstein") return;
+    // Associates also link to Maxwell
+    const nd = nodesMap.get(name);
+    addLink(name, "Jeffrey Epstein", "epstein-standard");
+    if (nd && nd.category === "associate") {
+      addLink(name, "Ghislaine Maxwell", "maxwell-standard");
+    }
+  });
+
+  // Level 2: Trump → Epstein (already exists from Epstein data, but ensure it's bridge-typed)
+  // We replace the existing link type
+  const trumpEpIdx = links.findIndex(l => (l.source === "Donald Trump" && l.target === "Jeffrey Epstein"));
+  if (trumpEpIdx >= 0) links[trumpEpIdx].type = "bridge";
+
+  // Level 1: Nawaz Sharif → Trump, Imran Khan → Trump
+  addLink("Nawaz Sharif", "Donald Trump", "bridge");
+  addLink("Imran Khan", "Donald Trump", "bridge");
+
+  // Level 3: Pakistani nodes → PMs based on Bio keywords
+  PAKISTAN_RAW.forEach(d => {
+    const bio = (d.Bio || "").toLowerCase();
+    const name = d.Name.trim();
+    let linkedSharif = false, linkedImran = false;
+
+    if (bio.includes("sharif") || bio.includes("pml-n") || bio.includes("maryam")) {
+      addLink(name, "Nawaz Sharif", "pakistan-cluster");
+      linkedSharif = true;
+    }
+    if (bio.includes("imran") || bio.includes("pti")) {
+      addLink(name, "Imran Khan", "pakistan-cluster");
+      linkedImran = true;
+    }
+    // "Khan" alone is too common (Hasnat Khan, Jalat Khan), only match if not already linked
+    if (!linkedSharif && !linkedImran) {
+      // Ambiguous — link to both
+      addLink(name, "Nawaz Sharif", "pakistan-cluster");
+      addLink(name, "Imran Khan", "pakistan-cluster");
+    }
+  });
+
+  // ── Finalize node data ──
+  const nodes = Array.from(nodesMap.values());
+
+  // Special node sizing for hubs
+  const epNode = nodesMap.get("Jeffrey Epstein");
+  if (epNode) epNode.radius = 28;
+  const mxNode = nodesMap.get("Ghislaine Maxwell");
+  if (mxNode) mxNode.radius = 24;
+  const nwNode = nodesMap.get("Nawaz Sharif");
+  if (nwNode) nwNode.radius = 20;
+  const ikNode = nodesMap.get("Imran Khan");
+  if (ikNode) ikNode.radius = 20;
+  const dtNode = nodesMap.get("Donald Trump");
+  if (dtNode) dtNode.radius = 16;
+
+  // ── Category Colors ──
+  const catColors = {
+    "associate":"#6b7280","politician":"#3b82f6","business":"#f59e0b","celebrity":"#a855f7",
+    "legal":"#06b6d4","academic":"#10b981","royalty":"#ec4899","socialite":"#f472b6",
+    "other":"#9ca3af","military-intelligence":"#ef4444",
+    "Political Associate":"#22c55e","Political Rival / Associate":"#84cc16","Former Associate":"#65a30d",
+    "Religious / Political":"#d97706","Political":"#2563eb","Media":"#0ea5e9",
+    "Activist":"#f43f5e","Social / Professional":"#8b5cf6","Sports Management":"#14b8a6",
+    "Entertainment":"#c084fc","Social / Fashion":"#f472b6","Sports":"#22d3ee",
+    "Legal / Activism":"#fb923c","Media / Activism":"#38bdf8","Entertainment / Activism":"#e879f9",
+    "Business / Tech":"#fbbf24","Religious":"#a3e635","Pakistan PM":"#01411C",
+    "unknown":"#555"
+  };
+
+  // ── Node color logic ──
+  function nodeColor(d) {
+    if (d.id === "Jeffrey Epstein" || d.id === "Ghislaine Maxwell") return "#FF0000";
+    if (d.id === "Nawaz Sharif" || d.id === "Imran Khan") return "#01411C";
+    if (d.id === "Donald Trump") return "#ffffff";
+    return catColors[d.category] || "#888";
+  }
+
+  // ── Link color ──
+  function linkColor(d) {
+    if (d.type === "bridge") return "#FFD700";
+    if (d.type === "pakistan-cluster") return "rgba(0,255,100,0.25)";
+    if (d.type === "maxwell-standard") return "rgba(255,50,50,0.12)";
+    return "rgba(255,255,255,0.08)";
+  }
+  function linkWidth(d) {
+    if (d.type === "bridge") return 2.5;
+    return 0.6;
+  }
+  function linkOpacity(d) {
+    if (d.type === "bridge") return 0.9;
+    return 0.2;
+  }
+
+  // ═══════════════════════════════════════════════════════
+  // D3 SVG SETUP
+  // ═══════════════════════════════════════════════════════
+  const container = d3.select("#canvas-container");
+  const svg = container.append("svg").attr("width", width).attr("height", height);
+  const defs = svg.append("defs");
+
+  // Glow filters
+  const glowRed = defs.append("filter").attr("id","glow-red").attr("x","-50%").attr("y","-50%").attr("width","200%").attr("height","200%");
+  glowRed.append("feGaussianBlur").attr("stdDeviation","6").attr("result","blur");
+  glowRed.append("feFlood").attr("flood-color","#FF0000").attr("flood-opacity","0.6");
+  glowRed.append("feComposite").attr("in2","blur").attr("operator","in");
+  const glowRedMerge = glowRed.append("feMerge");
+  glowRedMerge.append("feMergeNode");
+  glowRedMerge.append("feMergeNode").attr("in","SourceGraphic");
+
+  const glowGreen = defs.append("filter").attr("id","glow-green").attr("x","-50%").attr("y","-50%").attr("width","200%").attr("height","200%");
+  glowGreen.append("feGaussianBlur").attr("stdDeviation","8").attr("result","blur");
+  glowGreen.append("feFlood").attr("flood-color","#00ff55").attr("flood-opacity","0.5");
+  glowGreen.append("feComposite").attr("in2","blur").attr("operator","in");
+  const glowGreenMerge = glowGreen.append("feMerge");
+  glowGreenMerge.append("feMergeNode");
+  glowGreenMerge.append("feMergeNode").attr("in","SourceGraphic");
+
+  const glowGold = defs.append("filter").attr("id","glow-gold").attr("x","-50%").attr("y","-50%").attr("width","200%").attr("height","200%");
+  glowGold.append("feGaussianBlur").attr("stdDeviation","5").attr("result","blur");
+  glowGold.append("feFlood").attr("flood-color","#FFD700").attr("flood-opacity","0.5");
+  glowGold.append("feComposite").attr("in2","blur").attr("operator","in");
+  const glowGoldMerge = glowGold.append("feMerge");
+  glowGoldMerge.append("feMergeNode");
+  glowGoldMerge.append("feMergeNode").attr("in","SourceGraphic");
+
+  const glowWhite = defs.append("filter").attr("id","glow-white").attr("x","-50%").attr("y","-50%").attr("width","200%").attr("height","200%");
+  glowWhite.append("feGaussianBlur").attr("stdDeviation","4").attr("result","blur");
+  glowWhite.append("feFlood").attr("flood-color","#ffffff").attr("flood-opacity","0.4");
+  glowWhite.append("feComposite").attr("in2","blur").attr("operator","in");
+  const glowWhiteMerge = glowWhite.append("feMerge");
+  glowWhiteMerge.append("feMergeNode");
+  glowWhiteMerge.append("feMergeNode").attr("in","SourceGraphic");
+
+  // Zoom
+  const g = svg.append("g");
+  const zoomBehavior = d3.zoom().scaleExtent([0.1, 8]).on("zoom", (e) => {
+    g.attr("transform", e.transform);
+  });
+  svg.call(zoomBehavior);
+
+  // ── Force Simulation ──
+  const simulation = d3.forceSimulation(nodes)
+    .force("link", d3.forceLink(links).id(d => d.id).distance(d => {
+      if (d.type === "bridge") return 220;
+      if (d.type === "pakistan-cluster") return 120;
+      return 80;
+    }).strength(d => d.type === "bridge" ? 0.8 : 0.3))
+    .force("charge", d3.forceManyBody().strength(d => {
+      if (d.id === "Jeffrey Epstein") return -800;
+      if (d.id === "Ghislaine Maxwell") return -500;
+      if (d.id === "Nawaz Sharif" || d.id === "Imran Khan") return -600;
+      if (d.id === "Donald Trump") return -400;
+      return -120;
+    }))
+    .force("center", d3.forceCenter(width / 2, height / 2))
+    .force("collision", d3.forceCollide().radius(d => d.radius + 6).strength(0.8))
+    .force("x", d3.forceX().x(d => {
+      if (d.cluster === "pakistan") return width * 0.25;
+      return width * 0.65;
+    }).strength(0.06))
+    .force("y", d3.forceY(height / 2).strength(0.04))
+    .alphaDecay(0.015)
+    .velocityDecay(0.4);
+
+  // ── Render links ──
+  const linkGroup = g.append("g").attr("class","links");
+  const linkEl = linkGroup.selectAll("path")
+    .data(links)
+    .join("path")
+    .attr("fill","none")
+    .attr("stroke", linkColor)
+    .attr("stroke-width", linkWidth)
+    .attr("opacity", linkOpacity)
+    .attr("filter", d => d.type === "bridge" ? "url(#glow-gold)" : "none");
+
+  // ── Render nodes ──
+  const nodeGroup = g.append("g").attr("class","nodes");
+  const nodeEl = nodeGroup.selectAll("g")
+    .data(nodes)
+    .join("g")
+    .attr("cursor","pointer")
+    .call(d3.drag()
+      .on("start",(e,d)=>{if(!e.active)simulation.alphaTarget(0.3).restart();d.fx=d.x;d.fy=d.y})
+      .on("drag",(e,d)=>{d.fx=e.x;d.fy=e.y})
+      .on("end",(e,d)=>{if(!e.active)simulation.alphaTarget(0);d.fx=null;d.fy=null})
+    );
+
+  // Node circles
+  nodeEl.append("circle")
+    .attr("r", d => d.radius)
+    .attr("fill", nodeColor)
+    .attr("stroke", d => {
+      if (d.id === "Jeffrey Epstein" || d.id === "Ghislaine Maxwell") return "#ff4444";
+      if (d.id === "Nawaz Sharif" || d.id === "Imran Khan") return "#00ff55";
+      if (d.id === "Donald Trump") return "#FFD700";
+      return "rgba(255,255,255,0.15)";
+    })
+    .attr("stroke-width", d => {
+      if (d.id === "Jeffrey Epstein" || d.id === "Ghislaine Maxwell") return 3;
+      if (d.id === "Nawaz Sharif" || d.id === "Imran Khan") return 3;
+      if (d.id === "Donald Trump") return 2.5;
+      return 0.5;
+    })
+    .attr("filter", d => {
+      if (d.id === "Jeffrey Epstein" || d.id === "Ghislaine Maxwell") return "url(#glow-red)";
+      if (d.id === "Nawaz Sharif" || d.id === "Imran Khan") return "url(#glow-green)";
+      if (d.id === "Donald Trump") return "url(#glow-white)";
+      return "none";
+    });
+
+  // Pulsing animation for hubs
+  nodeEl.filter(d => d.id === "Jeffrey Epstein" || d.id === "Ghislaine Maxwell")
+    .append("circle")
+    .attr("r", d => d.radius + 6)
+    .attr("fill","none")
+    .attr("stroke","#FF0000")
+    .attr("stroke-width",1.5)
+    .attr("opacity",0)
+    .each(function pulse(){
+      d3.select(this)
+        .attr("opacity",0.6).attr("r", function(){ return d3.select(this.parentNode).datum().radius + 2; })
+        .transition().duration(2000).ease(d3.easeQuadOut)
+        .attr("opacity",0).attr("r", function(){ return d3.select(this.parentNode).datum().radius + 20; })
+        .on("end", pulse);
+    });
+
+  nodeEl.filter(d => d.id === "Nawaz Sharif" || d.id === "Imran Khan")
+    .append("circle")
+    .attr("r", d => d.radius + 6)
+    .attr("fill","none")
+    .attr("stroke","#00ff55")
+    .attr("stroke-width",1.5)
+    .attr("opacity",0)
+    .each(function pulse(){
+      d3.select(this)
+        .attr("opacity",0.5).attr("r", function(){ return d3.select(this.parentNode).datum().radius + 2; })
+        .transition().duration(2200).ease(d3.easeQuadOut)
+        .attr("opacity",0).attr("r", function(){ return d3.select(this.parentNode).datum().radius + 22; })
+        .on("end", pulse);
+    });
+
+  // Labels for hub nodes
+  nodeEl.filter(d => ["Jeffrey Epstein","Ghislaine Maxwell","Nawaz Sharif","Imran Khan","Donald Trump"].includes(d.id))
+    .append("text")
+    .attr("dy", d => d.radius + 16)
+    .attr("text-anchor","middle")
+    .attr("fill", d => {
+      if (d.id === "Jeffrey Epstein" || d.id === "Ghislaine Maxwell") return "#ff6666";
+      if (d.id === "Nawaz Sharif" || d.id === "Imran Khan") return "#00ff88";
+      return "#FFD700";
+    })
+    .attr("font-size","12px")
+    .attr("font-weight","700")
+    .attr("font-family","Inter, sans-serif")
+    .attr("letter-spacing","1px")
+    .attr("paint-order","stroke")
+    .attr("stroke","#000")
+    .attr("stroke-width","3px")
+    .text(d => d.name.toUpperCase());
+
+  // ── Tooltip ──
+  const tooltip = d3.select("#tooltip");
+  nodeEl.on("mouseenter", (e, d) => {
+    tooltip.style("opacity",1)
+      .html(`<strong>${d.name}</strong><br><span style="opacity:.5">${d.category} · ${d.nationality}</span>`);
+  }).on("mousemove", (e) => {
+    tooltip.style("left", (e.clientX + 16) + "px").style("top", (e.clientY - 10) + "px");
+  }).on("mouseleave", () => {
+    tooltip.style("opacity",0);
+  });
+
+  // ── Side Panel ──
+  const panel = document.getElementById("side-panel");
+  const panelName = document.getElementById("panel-name");
+  const panelCat = document.getElementById("panel-category");
+  const panelNat = document.getElementById("panel-nationality");
+  const panelBio = document.getElementById("panel-bio");
+  const panelStats = document.getElementById("panel-stats");
+  const panelAliases = document.getElementById("panel-aliases");
+
+  nodeEl.on("click", (e, d) => {
+    e.stopPropagation();
+    panelName.textContent = d.name;
+    panelName.style.color = nodeColor(d);
+    panelCat.textContent = d.category;
+    panelNat.textContent = d.nationality ? `🌍 ${d.nationality}` : "";
+    panelBio.textContent = d.bio;
+    panelStats.innerHTML = `
+      <div class="stat-card"><div class="stat-label">Flights</div><div class="stat-value">${d.flights}</div></div>
+      <div class="stat-card"><div class="stat-label">Documents</div><div class="stat-value">${d.documents}</div></div>
+      <div class="stat-card"><div class="stat-label">Connections</div><div class="stat-value">${d.connections}</div></div>
+      <div class="stat-card"><div class="stat-label">In Black Book</div><div class="stat-value ${d.inBlackBook?'yes':'no'}">${d.inBlackBook?'YES':'NO'}</div></div>
+    `;
+    panelAliases.innerHTML = d.aliases ? `<strong>Aliases:</strong> <span>${d.aliases}</span>` : "";
+    panel.classList.add("open");
+
+    // Highlight connected links
+    linkEl.attr("opacity", l => {
+      const sid = typeof l.source === "object" ? l.source.id : l.source;
+      const tid = typeof l.target === "object" ? l.target.id : l.target;
+      return (sid === d.id || tid === d.id) ? 0.8 : 0.04;
+    }).attr("stroke-width", l => {
+      const sid = typeof l.source === "object" ? l.source.id : l.source;
+      const tid = typeof l.target === "object" ? l.target.id : l.target;
+      return (sid === d.id || tid === d.id) ? 2 : linkWidth(l);
+    });
+
+    nodeEl.select("circle:first-child").attr("opacity", n => {
+      const connected = links.some(l => {
+        const sid = typeof l.source === "object" ? l.source.id : l.source;
+        const tid = typeof l.target === "object" ? l.target.id : l.target;
+        return (sid === d.id && tid === n.id) || (tid === d.id && sid === n.id);
+      });
+      return (n.id === d.id || connected) ? 1 : 0.1;
+    });
+  });
+
+  document.getElementById("panel-close").addEventListener("click", () => {
+    panel.classList.remove("open");
+    linkEl.attr("opacity", linkOpacity).attr("stroke-width", linkWidth);
+    nodeEl.select("circle:first-child").attr("opacity", 1);
+  });
+
+  svg.on("click", () => {
+    panel.classList.remove("open");
+    linkEl.attr("opacity", linkOpacity).attr("stroke-width", linkWidth);
+    nodeEl.select("circle:first-child").attr("opacity", 1);
+  });
+
+  // ── Tick ──
+  simulation.on("tick", () => {
+    linkEl.attr("d", d => {
+      const dx = d.target.x - d.source.x;
+      const dy = d.target.y - d.source.y;
+      const dr = Math.sqrt(dx * dx + dy * dy) * 1.8;
+      return `M${d.source.x},${d.source.y}A${dr},${dr} 0 0,1 ${d.target.x},${d.target.y}`;
+    });
+    nodeEl.attr("transform", d => `translate(${d.x},${d.y})`);
+  });
+
+  // ── Search ──
+  const searchInput = document.getElementById("search-input");
+  const searchResults = document.getElementById("search-results");
+
+  searchInput.addEventListener("input", () => {
+    const q = searchInput.value.toLowerCase().trim();
+    searchResults.innerHTML = "";
+    if (!q) return;
+    const matches = nodes.filter(n => n.name.toLowerCase().includes(q)).slice(0, 12);
+    matches.forEach(m => {
+      const div = document.createElement("div");
+      div.className = "search-item";
+      div.innerHTML = `${m.name}<div class="cat">${m.category}</div>`;
+      div.addEventListener("click", () => {
+        searchInput.value = "";
+        searchResults.innerHTML = "";
+        // Zoom to node
+        const transform = d3.zoomIdentity.translate(width/2 - m.x*2, height/2 - m.y*2).scale(2);
+        svg.transition().duration(800).call(zoomBehavior.transform, transform);
+        // Trigger click
+        const nodeG = nodeEl.filter(d => d.id === m.id);
+        nodeG.dispatch("click");
+      });
+      searchResults.appendChild(div);
+    });
+  });
+
+  // ── Cluster Zoom Buttons ──
+  document.getElementById("btn-epstein").addEventListener("click", () => {
+    const ep = nodesMap.get("Jeffrey Epstein");
+    if (ep) {
+      const t = d3.zoomIdentity.translate(width/2 - ep.x*1.5, height/2 - ep.y*1.5).scale(1.5);
+      svg.transition().duration(1000).ease(d3.easeCubicInOut).call(zoomBehavior.transform, t);
+    }
+  });
+  document.getElementById("btn-pakistan").addEventListener("click", () => {
+    const nw = nodesMap.get("Nawaz Sharif");
+    const ik = nodesMap.get("Imran Khan");
+    if (nw && ik) {
+      const cx = (nw.x + ik.x) / 2, cy = (nw.y + ik.y) / 2;
+      const t = d3.zoomIdentity.translate(width/2 - cx*1.8, height/2 - cy*1.8).scale(1.8);
+      svg.transition().duration(1000).ease(d3.easeCubicInOut).call(zoomBehavior.transform, t);
+    }
+  });
+  document.getElementById("btn-reset").addEventListener("click", () => {
+    svg.transition().duration(800).ease(d3.easeCubicInOut).call(zoomBehavior.transform, d3.zoomIdentity);
+  });
+
+  // ── Zoom Controls ──
+  document.getElementById("z-in").addEventListener("click", () => {
+    svg.transition().duration(300).call(zoomBehavior.scaleBy, 1.4);
+  });
+  document.getElementById("z-out").addEventListener("click", () => {
+    svg.transition().duration(300).call(zoomBehavior.scaleBy, 0.7);
+  });
+
+  // ── Legend ──
+  const allCats = [...new Set(nodes.map(n => n.category))].sort();
+  const legendPanel = document.getElementById("legend-panel");
+  const hiddenCats = new Set();
+
+  allCats.forEach(cat => {
+    const btn = document.createElement("button");
+    btn.className = "legend-btn";
+    const color = catColors[cat] || "#888";
+    btn.innerHTML = `<span class="legend-dot" style="background:${color}"></span>${cat}`;
+    btn.addEventListener("click", () => {
+      if (hiddenCats.has(cat)) {
+        hiddenCats.delete(cat);
+        btn.classList.remove("inactive");
+      } else {
+        hiddenCats.add(cat);
+        btn.classList.add("inactive");
+      }
+      // Update visibility
+      nodeEl.attr("display", d => hiddenCats.has(d.category) ? "none" : null);
+      linkEl.attr("display", l => {
+        const sd = typeof l.source === "object" ? l.source : nodesMap.get(l.source);
+        const td = typeof l.target === "object" ? l.target : nodesMap.get(l.target);
+        if (!sd || !td) return null;
+        return (hiddenCats.has(sd.category) || hiddenCats.has(td.category)) ? "none" : null;
+      });
+    });
+    legendPanel.appendChild(btn);
+  });
+
+  // ── Hide loading ──
+  setTimeout(() => document.getElementById("loading").classList.add("hide"), 1200);
+
+  // ── Stats readout ──
+  console.log(`Global Nexus: ${nodes.length} nodes, ${links.length} links`);
+})();
+</script>
+</body>
+</html>
